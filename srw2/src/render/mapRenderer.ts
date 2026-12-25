@@ -130,6 +130,9 @@ export class MapRenderer {
         const kind = this.stage.grid[x][y]; let tile = this.atlas.get(kind);
         if (!tile) { tile = document.createElement('canvas'); tile.width = tile.height = Math.ceil(68 * this.dpr); const c = tile.getContext('2d')!; paintTerrain(c, this.stage.mapStyle, kind, tile.width); this.atlas.set(kind, tile); }
         ctx.drawImage(tile, x * s, y * s, s, s);
+        if (this.battle?.operation?.drill === 'escort' && x >= 27 && x <= 32 && y > 0 && y <= 15) {
+          ctx.fillStyle = 'rgba(20,224,171,.3)'; ctx.fillRect(x * s, y * s, s, s);
+        }
       }
     }
     const overlay = (positions: GridPosition[] | undefined, fill: string, stroke: string) => {
@@ -182,6 +185,10 @@ export class MapRenderer {
     }
     if (unit.hasActed) { c.fillStyle = 'rgba(7,14,29,0.5)'; c.fillRect(s * 0.1, s * 0.06, s * 0.8, s * 0.75); c.fillStyle = '#ffffff'; c.font = `bold ${Math.max(11, s * 0.24)}px system-ui`; c.fillText('待', s * 0.68, s * 0.29); }
     c.fillStyle = '#102337'; c.fillRect(s * 0.08, s * 0.86, s * 0.84, 5); c.fillStyle = '#64f0b6'; c.fillRect(s * 0.08, s * 0.86, s * 0.84 * Math.max(0, Math.min(1, unit.hp / getUnitDerivedStats(unit).maxHp)), 5);
+    if (unit.id === this.battle?.operation?.commander) {
+      c.strokeStyle = '#ffdc63'; c.lineWidth = 2; c.strokeRect(2, 2, s - 4, s - 4);
+      c.fillStyle = '#ffdc63'; c.fillRect(0, 0, 16, 16); c.fillStyle = '#152342'; c.font = 'bold 12px system-ui'; c.fillText('领', 2, 13);
+    }
     if (unit.activeSpirits.length) { c.fillStyle = '#f5c5ff'; c.beginPath(); c.arc(s * 0.17, s * 0.18, 3, 0, Math.PI * 2); c.fill(); }
     if (isCarrierUnit(unit)) { const count = this.battle!.units.filter(u => u.hp > 0 && u.carrierUnitId === unit.id).length; if (count) { c.fillStyle = '#ffe3a0'; c.fillRect(s * 0.45, 1, s * 0.53, 15); c.fillStyle = '#17273a'; c.font = 'bold 12px system-ui'; c.fillText(`+${count}`, s * 0.48, 13); } }
     c.restore();

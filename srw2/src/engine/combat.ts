@@ -1,3 +1,4 @@
+import { supported, tactics } from './operations';
 import { getMech, getStage, getTerrainInfo, getWeapon } from '../data/catalog';
 import type { BattleState, StageDef, UnitState, WeaponDef } from '../types/game';
 import { canTargetUnitWithWeapon, getValidTargetsForWeapon, isPendingLaunch, manhattanDistance } from './pathfinding';
@@ -37,14 +38,23 @@ export function selectCounterWeapon(stage: StageDef, attacker: UnitState, defend
   return w1 ?? w2;
 }
 
-export function buildBattleForecast(stage: StageDef, allUnits: readonly UnitState[], attacker: UnitState, weapon: WeaponDef, defender: UnitState) {
+export function strikeEstimate(state: BattleState | undefined, stage: StageDef, units: readonly UnitState[], source: UnitState, weapon: WeaponDef, target: UnitState) {
+  const { power, accuracy, tags } = state?.operation && weapon.kind !== 'map'
+    ? tactics(state, stage, source, target) : { power: 100, accuracy: 0, tags: [] };
+  const rate = calculateHitRate(stage, units, source, weapon, target);
+  return { tags, hitRate: hasSpirit(target, 8) ? 0 : Math.min(100, rate + accuracy),
+    damage: Math.max(1, Math.floor(calculateDamage(source, weapon, target) * power / 100)) };
+}
+
+export function buildBattleForecast(stage: StageDef, allUnits: readonly UnitState[], attacker: UnitState, weapon: WeaponDef, defender: UnitState, state?: BattleState) {
   const counterWeapon = selectCounterWeapon(stage, attacker, defender);
+  const attack = strikeEstimate(state, stage, allUnits, attacker, weapon, defender);
+  const counter = counterWeapon && strikeEstimate(state, stage, allUnits, defender, counterWeapon, attacker);
   const difference = getUnitDerivedStats(attacker).speed - getUnitDerivedStats(defender).speed;
   return {
-    weapon, hitRate: calculateHitRate(stage, allUnits, attacker, weapon, defender),
-    damage: calculateDamage(attacker, weapon, defender), doubleAttack: difference >= 50,
-    counterWeapon, counterHitRate: counterWeapon ? calculateHitRate(stage, allUnits, defender, counterWeapon, attacker) : 0,
-    counterDamage: counterWeapon ? calculateDamage(defender, counterWeapon, attacker) : 0,
+    weapon, ...attack, counterTags: counter?.tags ?? [], doubleAttack: difference >= 50,
+    counterWeapon, counterHitRate: counter?.hitRate ?? 0,
+    counterDamage: counter?.damage ?? 0,
     counterDoubleAttack: counterWeapon !== null && difference <= -50,
   };
 }
@@ -61,6 +71,7 @@ export function calculateKillExpAndMoney(allyLevelBefore: number, enemyUnit: Uni
 function rewardKill(state: BattleState, source: UnitState, target: UnitState): void {
   if (source.side !== 'ally' || target.side !== 'enemy') return;
   const reward = calculateKillExpAndMoney(source.level, target);
+  if (state.operation?.drill) reward.money = 0;
   state.money += reward.money;
   state.presentationEvents.push({ type: 'reward', unitId: source.id, ...reward });
   awardExperience(state, source, reward.exp);
@@ -71,15 +82,25 @@ function endAction(unit: UnitState): void {
   unit.originBeforeMove = null;
 }
 
-function strike(state: BattleState, stage: StageDef, source: UnitState, weapon: WeaponDef, target: UnitState, counter: boolean, rng: () => number, guaranteed = false): void {
+function strike(state: BattleState, stage: StageDef, source: UnitState, weapon: WeaponDef, target: UnitState, counter: boolean, rng: () => number, guaranteed = false, estimate?: { hitRate: number; damage: number }): void {
   if (source.hp <= 0 || target.hp <= 0 || !state.units.includes(source) || !state.units.includes(target)) return;
-  const hit = guaranteed || rng() * 100 < calculateHitRate(stage, state.units, source, weapon, target);
-  const damage = hit ? calculateDamage(source, weapon, target) : 0;
+  const roll = estimate ?? strikeEstimate(undefined, stage, state.units, source, weapon, target);
+  const hit = guaranteed || rng() * 100 < roll.hitRate;
+  const damage = hit ? roll.damage : 0;
   const oldHp = target.hp;
   target.hp = Math.max(0, target.hp - damage);
   state.presentationEvents.push({ type: 'combatStrike', attackerId: source.id, defenderId: target.id, weaponId: weapon.id, hit, damage, remainingHp: target.hp, counter });
   if (hit) {
     state.presentationEvents.push({ type: 'hpChange', unitId: target.id, amount: target.hp - oldHp, remainingHp: target.hp });
+    const op = state.operation;
+    if (op && source.side === 'ally' && !state.eventDepth) {
+      if (!guaranteed && supported(state.units, source)) op.linked++;
+      if (!target.hp) {
+        op.kills++;
+        if (counter) op.counters++;
+        if (!op.pilots.includes(source.pilotId)) op.pilots.push(source.pilotId);
+      }
+    }
     if (target.hp === 0) rewardKill(state, source, target);
     processDamageConsequences(state, stage, rng);
   }
@@ -93,14 +114,15 @@ export function resolveAttack(state: BattleState, attackerId: string, weapon: We
   const attacker = requireUnit(state, attackerId);
   const defender = requireUnit(state, defenderId);
   if ((!options.scripted && attacker.hasActed) || !canTargetUnitWithWeapon(stage, attacker, defender, weapon, !!options.scripted)) throw new Error('Illegal attack');
-  const forecast = buildBattleForecast(stage, state.units, attacker, weapon, defender);
+  const forecast = buildBattleForecast(stage, state.units, attacker, weapon, defender, options.scripted ? undefined : state);
+  const counter = state.operation ? { damage: forecast.counterDamage, hitRate: forecast.counterHitRate } : undefined;
   endAction(attacker);
-  strike(state, stage, attacker, weapon, defender, false, rng);
+  strike(state, stage, attacker, weapon, defender, false, rng, false, state.operation ? forecast : undefined);
   if (terminal(state)) return;
-  if (forecast.counterWeapon && canTargetUnitWithWeapon(stage, defender, attacker, forecast.counterWeapon, true)) strike(state, stage, defender, forecast.counterWeapon, attacker, true, rng);
+  if (forecast.counterWeapon && canTargetUnitWithWeapon(stage, defender, attacker, forecast.counterWeapon, true)) strike(state, stage, defender, forecast.counterWeapon, attacker, true, rng, false, counter);
   if (terminal(state)) return;
-  if (forecast.doubleAttack && canTargetUnitWithWeapon(stage, attacker, defender, weapon, true)) strike(state, stage, attacker, weapon, defender, false, rng);
-  else if (forecast.counterDoubleAttack && forecast.counterWeapon && canTargetUnitWithWeapon(stage, defender, attacker, forecast.counterWeapon, true)) strike(state, stage, defender, forecast.counterWeapon, attacker, true, rng);
+  if (forecast.doubleAttack && canTargetUnitWithWeapon(stage, attacker, defender, weapon, true)) strike(state, stage, attacker, weapon, defender, false, rng, false, state.operation ? forecast : undefined);
+  else if (forecast.counterDoubleAttack && forecast.counterWeapon && canTargetUnitWithWeapon(stage, defender, attacker, forecast.counterWeapon, true)) strike(state, stage, defender, forecast.counterWeapon, attacker, true, rng, false, counter);
 }
 
 export function resolveMapWeapon(state: BattleState, attackerId: string, weapon: WeaponDef = getWeapon(66), rng: () => number = Math.random, options: CombatOptions = {}): void {

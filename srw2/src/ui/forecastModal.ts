@@ -7,7 +7,7 @@ export function forecastModal(stage: StageDef, battle: BattleState, attacker: Un
   return new Promise(resolve => {
     const view = modal('交战预测', () => resolve(null)); let weapon = initialWeapon;
     const draw = () => {
-      view.body.replaceChildren(); const forecast = buildBattleForecast(stage, battle.units, attacker, weapon, defender);
+      view.body.replaceChildren(); const forecast = buildBattleForecast(stage, battle.units, attacker, weapon, defender, battle);
       const selector = element('div', 'action-grid'); const mech = getMech(attacker.mechId);
       for (const id of [...new Set([mech.weapon1Id, mech.weapon2Id])]) {
         const candidate = getWeapon(id);
@@ -21,6 +21,8 @@ export function forecastModal(stage: StageDef, battle: BattleState, attacker: Un
       enemy.append(element('h3', '', bilingual(getMech(defender.mechId), settings.localeMode)), element('p', 'muted', bilingual(getPilot(defender.pilotId), settings.localeMode)), element('strong', '', `HP ${defender.hp} → ${projected}`));
       if (projected === 0) enemy.append(element('span', 'badge danger-text', '击坠可能'));
       enemy.append(element('p', '', forecast.counterWeapon ? `反击：${bilingual(forecast.counterWeapon, settings.localeMode)}` : '无法反击 / 射程外'), element('p', '', `反击命中 ${forecast.counterHitRate}% · 伤害 ${forecast.counterDamage}${forecast.counterDoubleAttack ? ' ×2 二回攻击' : ''}`));
+      if (forecast.tags.length) ally.append(element('small', 'accent-text', forecast.tags.join(' · ')));
+      if (forecast.counterTags.length) enemy.append(element('small', 'danger-text', forecast.counterTags.join(' · ')));
       sides.append(ally, enemy); const actions = element('div', 'action-grid'); actions.append(button('确认开火', () => { resolve(weapon); view.close(); }, 'weapon', false, 'primary'), button('取消', view.close, 'back'));
       view.body.append(selector, sides, element('small', 'muted', '伤害按命中估算；反击与二回攻击以实际存活情况为准。'), actions);
     }; draw();

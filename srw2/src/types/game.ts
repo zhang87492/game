@@ -116,6 +116,7 @@ export const DEFAULT_GAME_SETTINGS: Readonly<GameSettings> = Object.freeze({
 export interface GridPosition { x: number; y: number }
 export type UnitSide = 'ally' | 'enemy';
 export interface UnitState extends GridPosition {
+  booster?: boolean;
   id: string;
   pilotId: number;
   mechId: number;
@@ -134,7 +135,33 @@ export interface UnitState extends GridPosition {
   getterPilotSp?: Record<number, number>;
 }
 export type BattlePhase = 'preBattle' | 'ally' | 'enemy' | 'event' | 'victory' | 'defeat';
+export type Difficulty = 'classic' | 'normal' | 'hard' | 'expert';
+export type Drill = 'hold' | 'escort' | 'hunt';
+export type Part = 'booster' | 'scope' | 'shield' | 'reactor' | 'breaker';
+export interface Workshop {
+  weapons: number;
+  armor: number;
+  training: number;
+  records: Record<string, number>;
+  cycle: number;
+}
+export interface Sortie {
+  difficulty: Difficulty;
+  drill?: Drill;
+  part: Part;
+  ace: number;
+}
+export interface Operation extends Sortie {
+  commander: string;
+  linked: number;
+  kills: number;
+  counters: number;
+  pilots: number[];
+  bonus?: number;
+  grade?: number;
+}
 export interface BattleState {
+  operation?: Operation;
   stageId: number;
   turn: number;
   phase: BattlePhase;
@@ -152,6 +179,7 @@ export interface BattleState {
   eventDepth: number;
 }
 export interface CampaignState {
+  workshop?: Workshop;
   unlockedStageIds: number[]; clearedStageIds: number[]; currentStageId: number; money: number;
   pilotExp: Record<number, number>;
 }

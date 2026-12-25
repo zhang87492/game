@@ -1,3 +1,5 @@
+import { difficulties, drills, ranks, recordKey } from '../engine/operations';
+import type { Difficulty } from '../types/game';
 import { getAllStages } from '../data/catalog';
 import { getSelectableStageIds } from '../engine/saveStore';
 import type { CampaignState, GameSettings, SaveData } from '../types/game';
@@ -12,12 +14,14 @@ export function titleView(auto: SaveData | null, settings: GameSettings, actions
   const nav = element('nav', 'title-actions'); nav.setAttribute('aria-label', '主菜单');
   if (auto) {
     const id = auto.battle?.stageId ?? auto.campaign.currentStageId;
-    nav.append(button(`继续战斗 · 第 ${id} 话 ${stageTitle(id, settings.localeMode)} · 第 ${auto.battle?.turn ?? 1} 回合`, actions.continue, 'play', false, 'primary'));
+    const op = auto.battle?.operation;
+    const name = op?.drill ? drills[op.drill].name : '第 ' + id + ' 话 ' + stageTitle(id, settings.localeMode);
+    nav.append(button(!auto.battle ? '继续战役 · 选关' : `继续战斗 · ${difficulties[op?.difficulty ?? 'classic']} · ${name} · 第 ${auto.battle?.turn ?? 1} 回合`, actions.continue, 'play', false, 'primary'));
   }
   nav.append(button('战役选关', actions.stages, 'map'), button('存档与备份', actions.saves, 'save'), button('游戏设置', actions.settings, 'settings'));
   view.append(nav, element('p', 'muted', '26 话完整战役 · 离线战术终端')); return view;
 }
-export function stageSelectView(campaign: CampaignState, settings: GameSettings, onStart: (id: number) => void, onUnlock: (value: boolean) => void, onBack: () => void): HTMLElement {
+export function stageSelectView(campaign: CampaignState, settings: GameSettings, onStart: (id: number) => void, onUnlock: (value: boolean) => void, onBack: () => void, mode: Difficulty = 'classic'): HTMLElement {
   const view = element('main', 'stage-select'); const header = element('header', 'page-heading'); header.append(button('返回', onBack, 'back'), element('h1', '', '战役选关')); view.append(header);
   const toggle = element('label', 'switch-row'); const check = element('input'); check.type = 'checkbox'; check.role = 'switch'; check.checked = settings.unlockAllStages;
   check.addEventListener('change', () => onUnlock(check.checked)); toggle.append(element('span', '', '解锁全 26 话自由选关'), check); view.append(toggle);
@@ -26,6 +30,8 @@ export function stageSelectView(campaign: CampaignState, settings: GameSettings,
     const unlocked = available.includes(stage.id); const card = button('', () => onStart(stage.id), undefined, !unlocked, 'stage-card'); card.replaceChildren();
     card.append(element('span', 'eyebrow', `第 ${String(stage.id).padStart(2, '0')} 话`), element('strong', '', stageTitle(stage.id, settings.localeMode)), element('small', 'muted', settings.localeMode === 'official' ? stage.classicTitle : stage.officialTitle));
     const tags = element('div', 'chip-row'); tags.append(element('span', 'badge', ({ A: '平原山林', B: '荒漠基地', C: '要塞室内', D: '宇宙空间' })[stage.mapStyle]), element('span', 'badge', `${stage.interiorWidth}×${stage.interiorHeight}`), element('span', 'badge', campaign.clearedStageIds.includes(stage.id) ? '已通关' : unlocked ? '可出击' : '未解锁'));
+    const grade = campaign.workshop?.records[recordKey(stage.id, { difficulty: mode })];
+    if (grade !== undefined) tags.append(element('span', 'badge spirit-chip', ranks[grade] + ' 级'));
     card.append(tags); cards.append(card);
   }
   view.append(cards); return view;

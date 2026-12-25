@@ -19,7 +19,7 @@ export function spawnUnit(state: BattleState, spawn: AllySpawn | EnemySpawn, sid
     unit.getterPilotSp = {};
     for (const id of [8, 9, 10]) unit.getterPilotSp[id] = getPilot(id).initialSp + 5 * (level - 1);
   }
-  if (side === 'ally') setPilotExp(state.campaign, unit.pilotId, exp);
+  if (side === 'ally' && !state.operation?.drill) setPilotExp(state.campaign, unit.pilotId, exp);
   state.units.push(unit);
   state.presentationEvents.push({ type: 'unitSpawn', unit: { ...unit, activeSpirits: [], getterPilotSp: unit.getterPilotSp ? { ...unit.getterPilotSp } : undefined } });
   return unit;

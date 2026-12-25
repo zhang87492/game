@@ -1,6 +1,9 @@
+import { drills, newCycle } from '../engine/operations';
+import type { Difficulty, Drill, Sortie } from '../types/game';
+import { missionName, modePanel, prepare, report } from './operationsView';
 import { getDisplayName, getMech, getPilot, getSpirit, getStage, getWeapon } from '../data/catalog';
 import {
-  applyTransform, beginPassengerLaunch, boardCarrier, cancelMove, canCastSpirit,
+  anchored, planEnemyAction, applyTransform, beginPassengerLaunch, boardCarrier, cancelMove, canCastSpirit,
   castSpirit, checkAndHandleVictory, computeReachableTiles, createBattleStateForStage, createCampaignState,
   createSaveStore, drainPresentationEvents, endAllyTurn, executePersuade, findMovePath, findNextActiveAlly,
   getAvailableTransforms, getLaunchablePassengers, getSelectableStageIds, getTerrainMovementCost,
@@ -15,13 +18,14 @@ import { commandSheet } from './commandSheet';
 import { DialogOverlay } from './dialogOverlay';
 import { button, confirmAction, element, modal, notify } from './dom';
 import { forecastModal, mapWeaponForecast } from './forecastModal';
-import { bilingual, stageTitle, unitName, weaponRangeLabel } from './presentation';
+import { bilingual, unitName, weaponRangeLabel } from './presentation';
 import { saveSettingsModal } from './saveSettingsModal';
 import { tacticalHud, terrainStrip, type InteractionMode } from './tacticalHud';
 import { stageSelectView, titleView } from './titleView';
 const cloneUnit = (unit: UnitState): UnitState => ({ ...unit, activeSpirits: [...unit.activeSpirits], originBeforeMove: unit.originBeforeMove ? { ...unit.originBeforeMove } : null, getterPilotSp: unit.getterPilotSp ? { ...unit.getterPilotSp } : undefined });
 /** Sole owner of mutable engine state; views receive state and explicit action callbacks. */
 export class AppController {
+  private difficulty: Difficulty = 'normal';
   private store = createSaveStore();
   private settings: GameSettings = this.store.loadSettings();
   private campaign: CampaignState = createCampaignState();
@@ -38,7 +42,7 @@ export class AppController {
   private busy = false; private skipPlayback = false; private skipCombat = false; private enemyPlayback = false;
   private screen: 'title' | 'stages' | 'battle' = 'title';
   constructor(private root: HTMLElement) {
-    try { this.auto = this.store.loadAuto(); if (this.auto) this.campaign = this.auto.campaign; } catch (error) { this.error(error); }
+    try { this.auto = this.store.loadAuto(); if (this.auto) { this.campaign = this.auto.campaign; this.difficulty = this.auto.battle?.operation?.difficulty ?? 'classic'; } } catch (error) { this.error(error); }
     document.documentElement.dataset.theme = this.settings.theme;
     this.root.addEventListener('click', event => { if ((event.target as HTMLElement).closest('button')) { this.sound.unlock(); this.sound.play('tap'); } });
     this.root.addEventListener('pointerdown', () => this.sound.unlock(), { passive: true });
@@ -68,12 +72,30 @@ export class AppController {
   };
   private showStages = (): void => {
     this.leaveMap(); this.screen = 'stages';
-    this.root.replaceChildren(stageSelectView(this.campaign, this.settings, id => { void this.startStage(id); }, value => { this.settings.unlockAllStages = value; this.settingsChanged(); }, this.showTitle));
+    const view = stageSelectView(this.campaign, this.settings, id => this.brief(id), value => {
+      this.settings.unlockAllStages = value; this.settingsChanged();
+    }, this.showTitle, this.difficulty);
+    const panel = modePanel(this.campaign, this.difficulty, mode => { this.difficulty = mode; this.showStages(); },
+      drill => this.brief(drills[drill].stage, drill), () => {
+        void confirmAction('下一周目', '重置关卡与经验，继承研发成果及半数资金，敌军协同增强。将覆盖自动档，建议先保存手动档。').then(ok => {
+          if (!ok) return;
+          this.campaign = newCycle(this.campaign);
+          this.battle = null; this.auto = null; this.saveAuto(); this.showStages();
+        });
+      });
+    view.querySelector('.page-heading')!.after(panel);
+    this.root.replaceChildren(view);
   };
-  private async startStage(id: number): Promise<void> {
-    if (this.busy || !getSelectableStageIds(this.campaign, this.settings).includes(id)) return;
+  private brief(id: number, drill?: Drill): void {
+    if (this.difficulty === 'classic') { void this.startStage(id); return; }
+    prepare(id, this.campaign, this.settings, this.difficulty, drill, (sortie, draft) => {
+      void this.startStage(id, sortie, { ...this.campaign, workshop: draft });
+    });
+  }
+  private async startStage(id: number, sortie?: Sortie, campaign = this.campaign): Promise<void> {
+    if (this.busy || (!sortie?.drill && !getSelectableStageIds(campaign, this.settings).includes(id) && this.battle?.stageId !== id)) return;
     try {
-      this.battle = createBattleStateForStage(id, this.campaign); this.campaign = this.battle.campaign; this.resetTargeting(); this.inspected = null; this.busy = true;
+      this.battle = createBattleStateForStage(id, structuredClone(campaign), Math.random, sortie); this.campaign = this.battle.campaign; this.resetTargeting(); this.inspected = null; this.busy = true;
       this.mountBattle(); const visual = this.visualState([]); this.renderer!.setScene(getStage(id), visual);
       const first = this.battle.units.find(u => u.side === 'ally' && isOnMap(u)); if (first) this.renderer!.fitOrCenter(first.x, first.y);
       await this.playQueue(visual); this.saveAuto();
@@ -87,7 +109,8 @@ export class AppController {
       this.auto = loaded;
       this.settings = loaded.settings; this.campaign = loaded.campaign; this.battle = loaded.battle;
       document.documentElement.dataset.theme = this.settings.theme; this.sound.setEnabled(this.settings.soundEnabled); this.store.saveSettings(this.settings); this.resetTargeting(); this.inspected = null;
-      if (!this.battle) { await this.startStage(this.campaign.currentStageId); return; }
+      if (!this.battle) { this.difficulty = this.campaign.workshop ? 'normal' : 'classic'; this.showStages(); return; }
+      this.difficulty = this.battle.operation?.difficulty ?? 'classic';
       this.busy = true; this.mountBattle();
       const visual = this.visualState();
       if (this.battle.phase === 'enemy') { this.enemyPlayback = true; this.mode = 'enemyTurn'; runEnemyTurn(this.battle); }
@@ -123,6 +146,12 @@ export class AppController {
   }
   private highlights(): MapHighlights {
     const state = this.battle!; const stage = getStage(state.stageId); const unit = this.selected(); const highlights: MapHighlights = { selected: this.inspected };
+    if (state.operation && unit?.side === 'enemy' && state.phase === 'ally') {
+      const plan = planEnemyAction({ ...state, turn: state.turn + 1 }, { ...unit, hasActed: false, hasMoved: false }, stage);
+      highlights.blast = [plan.position];
+      highlights.targets = state.units.filter(u => u.id === plan.targetId);
+      return highlights;
+    }
     if (!unit || unit.side !== 'ally' || unit.hasActed || state.phase !== 'ally') return highlights;
     highlights.selected = unit;
     if (this.mode === 'teleportTileTargeting' && this.spiritTarget) {
@@ -137,7 +166,7 @@ export class AppController {
       highlights.targets = getValidTargetsForWeapon(stage, state.units, unit, this.weapon); highlights.repair = this.weapon.kind === 'repair';
       if (this.weapon.id === 66) highlights.blast = getWeaponRangeOverlay(stage, unit, this.weapon); return highlights;
     }
-    highlights.reachable = unit.hasMoved ? [] : computeReachableTiles(stage, state.units, unit);
+    highlights.reachable = unit.hasMoved || (anchored(state, unit)) ? [] : computeReachableTiles(stage, state.units, unit);
     highlights.boardable = highlights.reachable.filter(p => state.units.some(other => other.id !== unit.id && isCarrierUnit(other) && isOnMap(other) && other.x === p.x && other.y === p.y));
     const mech = getMech(unit.mechId); highlights.targets = [mech.weapon1Id, mech.weapon2Id].flatMap(id => { const weapon = getWeapon(id); return weapon.kind === 'repair' ? [] : getValidTargetsForWeapon(stage, state.units, unit, weapon); });
     return highlights;
@@ -160,6 +189,7 @@ export class AppController {
       else notify('请选择高亮的有效目标'); return;
     }
     if (unit?.side === 'ally' && !unit.hasActed && !unit.hasMoved) {
+      if (anchored(state, unit) && !target) { notify('守卫中的母舰必须留在原位'); return; }
       const path = findMovePath(getStage(state.stageId), state.units, unit, position);
       if (path && (unit.x !== position.x || unit.y !== position.y) && (!target || isCarrierUnit(target))) {
         this.renderer?.setHighlights({ ...this.highlights(), path });
@@ -197,7 +227,7 @@ export class AppController {
     }
   };
   private spiritTargets(): UnitState[] {
-    return this.battle!.units.filter(u => u.side === 'ally' && u.hp > 0 && (this.spirit === 12 ? isOnMap(u) && !isPendingLaunch(u) : u.hp < getUnitDerivedStats(u).maxHp));
+    return this.battle!.units.filter(u => u.side === 'ally' && u.hp > 0 && (this.spirit === 12 ? !anchored(this.battle!, u) && isOnMap(u) && !isPendingLaunch(u) : u.hp < getUnitDerivedStats(u).maxHp));
   }
   private allyPicker(): void {
     const view = modal('选择精神目标'); const targets = this.spiritTargets();
@@ -277,14 +307,17 @@ export class AppController {
   }
   private resultModal(victory: boolean): void {
     const state = this.battle!; const view = modal(victory ? '作战胜利' : '作战失败');
-    view.body.append(element('h3', '', `第 ${state.stageId} 话 · ${stageTitle(state.stageId, this.settings.localeMode)}`), element('p', 'objective-banner', victory ? `关卡完成 · 获得资金 ¥${state.money}${state.stageId === 26 ? ' · 全战役通关' : ''}` : '我军作战部队已失去战斗能力'));
+    view.body.append(element('h3', '', missionName(state, this.settings)), element('p', 'objective-banner', state.operation?.drill ? (victory ? '演习完成' : '演习目标未完成') : victory ? `关卡完成 · 获得资金 ¥${state.money}${state.stageId === 26 ? ' · 全战役通关' : ''}` : '我军作战部队已失去战斗能力'));
     const actions = element('div', 'action-grid');
-    if (victory && state.stageId < 26) actions.append(button('下一话', () => { view.close(); void this.startStage(state.stageId + 1); }, 'next', false, 'primary'));
-    else if (!victory) actions.append(button('重新挑战', () => { view.close(); void this.startStage(state.stageId); }, 'play', false, 'primary'));
+    if (state.operation) view.body.append(report(state));
+    if (state.operation?.drill) actions.append(button('再次演习', () => { view.close(); this.brief(state.stageId, state.operation?.drill); }, 'play', false, 'primary'));
+    else if (victory && state.stageId < 26) actions.append(button('下一话', () => { view.close(); this.brief(state.stageId + 1); }, 'next', false, 'primary'));
+    else if (!victory) actions.append(button('重新挑战', () => { view.close(); this.brief(state.stageId); }, 'play', false, 'primary'));
     actions.append(button('战役选关', () => { view.close(); this.showStages(); }, 'map')); view.body.append(actions);
   }
   private menu = (): void => {
     if (this.busy || !this.battle) return; const view = modal('战场菜单');
-    view.body.append(button('存档 / 读取 / 备份', () => { view.close(); this.openSettings('saves'); }, 'save'), button('游戏设置', () => { view.close(); this.openSettings('settings'); }, 'settings'), button('重新开始本话', () => { view.close(); void confirmAction('重新开始本话', '将从本话初始部署重新开始，确认继续？').then(confirmed => { if (confirmed) void this.startStage(this.battle!.stageId); }); }, 'undo'), button('返回标题', () => { view.close(); this.saveAuto(); this.showTitle(); }, 'back'));
+    if (this.battle.operation) view.body.append(report(this.battle));
+    view.body.append(button('存档 / 读取 / 备份', () => { view.close(); this.openSettings('saves'); }, 'save'), button('游戏设置', () => { view.close(); this.openSettings('settings'); }, 'settings'), button('重新开始本话', () => { view.close(); void confirmAction('重新开始本话', '将从本话初始部署重新开始，确认继续？').then(confirmed => { if (confirmed) this.brief(this.battle!.stageId, this.battle!.operation?.drill); }); }, 'undo'), button('返回标题', () => { view.close(); this.saveAuto(); this.showTitle(); }, 'back'));
   };
 }

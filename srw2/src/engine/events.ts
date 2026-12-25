@@ -1,3 +1,4 @@
+import { drillResult, settle } from './operations';
 import { getMech, getStage, getWeapon } from '../data/catalog';
 import type { BattleState, ConditionCheck, StageDef, StageEvent, TalkLine, UnitState } from '../types/game';
 import { getUnitDerivedStats, isGetterPilot, setPilotExp } from './stats';
@@ -106,7 +107,7 @@ export function runStageEvents(state: BattleState, events: readonly StageEvent[]
 export function processDamageConsequences(state: BattleState, stage: StageDef = getStage(state.stageId), rng: () => number = Math.random): void {
   state.eventDepth += 1;
   try {
-    for (let index = 0; index < stage.immediateEvents.length; index += 1) {
+    for (let index = 0; !state.operation?.drill && index < stage.immediateEvents.length; index += 1) {
       const rule = stage.immediateEvents[index];
       if (!state.completedImmediateEvents.includes(index) && evaluateCondition(state, rule.check)) {
         state.completedImmediateEvents.push(index);
@@ -118,7 +119,7 @@ export function processDamageConsequences(state: BattleState, stage: StageDef = 
     while (dead) {
       const pilotId = dead.pilotId;
       removeUnit(state, dead, true);
-      if (stage.afterBoomEvents[pilotId] && !state.completedAfterBoomEvents.includes(pilotId)) {
+      if (!state.operation?.drill && stage.afterBoomEvents[pilotId] && !state.completedAfterBoomEvents.includes(pilotId)) {
         state.completedAfterBoomEvents.push(pilotId);
         runStageEvents(state, stage.afterBoomEvents[pilotId], rng, stage);
       }
@@ -136,10 +137,24 @@ export function checkAndHandleVictory(state: BattleState, stage: StageDef = getS
     state.presentationEvents.push({ type: 'defeat', stageId: state.stageId });
     return false;
   }
+  if (state.operation?.drill) {
+    const result = drillResult(state, state.operation.drill);
+    if (!result) return false;
+    state.phase = result;
+    state.money = 0;
+    if (result === 'victory') {
+      settle(state);
+      state.presentationEvents.push({ type: 'stageClear', stageId: state.stageId, money: 0 });
+      return true;
+    }
+    state.presentationEvents.push({ type: 'defeat', stageId: state.stageId });
+    return false;
+  }
   const won = stage.victoryCondition ? evaluateCondition(state, stage.victoryCondition) : !state.units.some(u => u.side === 'enemy' && u.hp > 0);
   if (!won) return false;
   // Set the terminal phase first; recursive victory scripts must never award twice.
   state.phase = 'victory';
+  if (state.operation) settle(state);
   runStageEvents(state, stage.victoryEvents, rng, stage);
   for (const unit of [...state.destroyedAllies, ...state.units.filter(u => u.side === 'ally')]) setPilotExp(state.campaign, unit.pilotId, unit.exp);
   state.campaign.money += state.money;
@@ -153,7 +168,7 @@ export function checkAndHandleVictory(state: BattleState, stage: StageDef = getS
 export function canPersuade(state: BattleState, recruiterId: string, enemyId: string, stage: StageDef = getStage(state.stageId)): boolean {
   const recruiter = state.units.find(u => u.id === recruiterId);
   const enemy = state.units.find(u => u.id === enemyId);
-  return !!(stage.persuadeRule && !state.recruitmentCompleted && recruiter && enemy &&
+  return !!(!state.operation?.drill && stage.persuadeRule && !state.recruitmentCompleted && recruiter && enemy &&
     recruiter.side === 'ally' && !recruiter.hasActed && isOnMap(recruiter) && !isPendingLaunch(recruiter) && enemy.side === 'enemy' && isOnMap(enemy) &&
     stage.persuadeRule.recruiterToTarget[recruiter.pilotId] === enemy.pilotId && manhattanDistance(recruiter, enemy) === 1);
 }

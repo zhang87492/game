@@ -144,3 +144,9 @@ progress::-webkit-progress-bar { background: var(--border-strong); border-radius
 @media (max-width: 359px) { .hud-controls { flex-wrap: wrap; } .hud-controls > .tactical-btn:first-child { flex-basis: calc(100% - 56px); } .forecast-sides, .combat-cards { grid-template-columns: minmax(0, 1fr); } .slot-actions .tactical-btn { flex-direction: column; } }
 @media (orientation: landscape) and (max-height: 600px) { .app-shell { max-width: none; grid-template-columns: minmax(0, 56fr) minmax(0, 44fr); grid-template-rows: auto minmax(0, 1fr) 36px; } .top-hud { grid-column: 1 / -1; grid-row: 1; grid-template-columns: minmax(0, 1fr) auto; align-items: center; } .map-viewport { grid-column: 1; grid-row: 2; } .terrain-bar { grid-column: 1; grid-row: 3; } .command-sheet { grid-column: 2; grid-row: 2 / 4; } .battle-mech { height: 64px; } .combat-card .dialog-speaker { display: none; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; } .projectile { display: none; } }
+.ops-panel { display:grid; gap:10px; padding:14px; background:linear-gradient(120deg,var(--bg-selected),var(--bg-surface) 80%); border:1px solid var(--border-strong); border-radius:16px; line-height:1.45; }
+.stage-select > .ops-panel { margin-bottom:16px; }
+.ops-modes,.ops-drills { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:6px; }
+.ops-drills { grid-template-columns:repeat(3,minmax(0,1fr)); }
+.ops-panel .tactical-btn { padding:8px 4px; font-size:.875rem; }
+.ops-select { width:100%; min-height:48px; padding:10px; background:var(--bg-elevated); color:var(--text-primary); border:1px solid var(--border-strong); border-radius:10px; font:inherit; }

@@ -20,7 +20,7 @@ export function isGetterPilot(id: number): boolean { return id >= 8 && id <= 10;
 export function getUnitDerivedStats(unit: UnitState) {
   const mech = getMech(unit.mechId);
   const pilot = getPilot(unit.pilotId);
-  const baseMovement = mech.movement + pilot.bonuses.movement;
+  const baseMovement = mech.movement + pilot.bonuses.movement + (unit.booster ? 1 : 0);
   return {
     maxHp: mech.maxHp + pilot.bonuses.hp + getLevelGrowthBonus(mech.growth.hp, unit.level),
     baseMovement,
@@ -77,7 +77,7 @@ export function awardExperience(state: BattleState, unit: UnitState, exp: number
     }
     syncGetterSp(unit);
   }
-  setPilotExp(state.campaign, unit.pilotId, unit.exp);
+  if (!state.operation?.drill) setPilotExp(state.campaign, unit.pilotId, unit.exp);
   if (unit.level > oldLevel) state.presentationEvents.push({
     type: 'levelUp', unitId: unit.id, fromLevel: oldLevel, toLevel: unit.level,
     maxHp: after.maxHp, maxSp: after.maxSp, attack: after.attack, defense: after.defense, speed: after.speed,

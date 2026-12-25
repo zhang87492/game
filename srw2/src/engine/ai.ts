@@ -1,4 +1,6 @@
-import { getMech, getStage, getWeapon } from '../data/catalog';
+import { getUnitDerivedStats } from './stats';
+import { pressure, supported } from './operations';
+import { getMech, getStage, getTerrainInfo, getWeapon } from '../data/catalog';
 import type { BattleState, GridPosition, StageDef, UnitState, WeaponDef } from '../types/game';
 import { canTargetUnitWithWeapon, computeReachableTiles, computeTerrainDistanceMap, isOnMap, positionKey } from './pathfinding';
 import { buildBattleForecast, calculateDamage, resolveAttack, resolveMapWeapon } from './combat';
@@ -26,7 +28,7 @@ function evaluateAttack(state: BattleState, stage: StageDef, attacker: UnitState
     const kills = targets.filter(u => calculateDamage(attacker, weapon, u) >= u.hp).length;
     return { damage: targets.reduce((sum, u) => sum + Math.min(u.hp, calculateDamage(attacker, weapon, u)), 0), counterDamage: 0, kills, reliableKills: kills, deathChance: 0 };
   }
-  const forecast = buildBattleForecast(stage, state.units, attacker, weapon, target);
+  const forecast = buildBattleForecast(stage, state.units, attacker, weapon, target, state);
   const strikes = [{ attacking: true, chance: forecast.hitRate / 100, damage: forecast.damage }];
   if (forecast.counterWeapon) strikes.push({ attacking: false, chance: forecast.counterHitRate / 100, damage: forecast.counterDamage });
   if (forecast.doubleAttack) strikes.push(strikes[0]);
@@ -86,15 +88,33 @@ export function planEnemyAction(state: BattleState, enemy: UnitState, stage: Sta
       const value = evaluateAttack(state, stage, preview, weapon, ally);
       if (value.damage <= 0) continue;
       const score = attackScore(value, position.cost);
+      if (state.operation) {
+        const level = pressure(state);
+        const terrain = getTerrainInfo(stage.mapStyle, stage.grid[position.x][position.y]);
+        const wounded = ally.hp < getUnitDerivedStats(ally).maxHp;
+        const escort = state.operation.drill && state.operation.drill !== 'hunt' && ally.pilotId === 54;
+        const formation = supported(state.units, preview) ? 0.12 : 0;
+        const cover = preview.domain !== 2 && terrain.hitModifier < 1 ? 0.12 : 0;
+        const focus = (wounded ? 0.12 + level * 0.1 : 0) + (escort ? 0.6 : 0);
+        score[2] += value.damage * (focus + formation + cover) - value.deathChance * enemy.hp * 0.35;
+      }
       if (!best || isBetter(score, bestScore)) {
         best = { position: { x: position.x, y: position.y }, targetId: ally.id, weapon, predictedDamage: value.damage };
         bestScore = score;
       }
     }
   }
+  // A badly damaged unit can break contact for a nearby supply tile instead of trading its last HP.
+  if (state.operation && pressure(state) && enemy.hp * 3 < getUnitDerivedStats(enemy).maxHp &&
+      (!best || (!bestScore[0] && bestScore[2] < 0))) {
+    const supply = positions.find(p => getTerrainInfo(stage.mapStyle, stage.grid[p.x][p.y]).isSupply);
+    if (supply && (supply.x !== enemy.x || supply.y !== enemy.y))
+      return { ...idle, position: { x: supply.x, y: supply.y } };
+  }
   if (best) return best;
   let nearest: { ally: UnitState; distances: Map<string, number>; distance: number } | null = null;
-  for (const ally of allies) {
+  const ship = state.operation?.drill && state.operation.drill !== 'hunt' && allies.find(u => u.pilotId === 54);
+  for (const ally of ship ? [ship] : allies) {
     const distances = computeTerrainDistanceMap(stage, ally, enemy.domain);
     const distance = distances.get(positionKey(enemy)) ?? Infinity;
     if (Number.isFinite(distance) && (!nearest || distance < nearest.distance)) nearest = { ally, distances, distance };

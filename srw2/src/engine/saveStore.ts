@@ -1,3 +1,5 @@
+import { drills, parts, points, unlockedBreaker } from './operations';
+import type { Workshop } from '../types/game';
 import { getMech, getPilot, getStage, getWeapon as getWeaponForValidation } from '../data/catalog';
 import { DEFAULT_GAME_SETTINGS } from '../types/game';
 import type { BattleState, CampaignState, GameSettings, SaveData, UnitState } from '../types/game';
@@ -52,6 +54,16 @@ function validateCampaign(value: unknown): asserts value is CampaignState {
   ensure(numberList(value.clearedStageIds, 1, 26), 'campaign.clearedStageIds must be IDs 1..26');
   ensure(integer(value.currentStageId, 1, 26), 'campaign.currentStageId must be 1..26');
   ensure(integer(value.money), 'campaign.money must be a nonnegative integer');
+  if (value.workshop !== undefined) {
+    const w = value.workshop;
+    record(w, 'workshop');
+    ensure(integer(w.cycle, 1) && integer(w.weapons, 0, 5) && integer(w.armor, 0, 5) && integer(w.training, 0, 5), 'workshop levels');
+    record(w.records, 'ratings');
+    for (const [key, grade] of Object.entries(w.records)) {
+      ensure(/^(normal|hard|expert)-([1-9]|1[0-9]|2[0-6]|hold|escort|hunt)$/.test(key) && integer(grade, 0, 3), 'rating');
+    }
+    ensure(points(w as unknown as Workshop) >= 0, 'research budget');
+  }
   record(value.pilotExp, 'campaign.pilotExp');
   for (const [key, exp] of Object.entries(value.pilotExp)) {
     ensure(/^(0|[1-9]\d*)$/.test(key), 'campaign.pilotExp pilot ID');
@@ -64,6 +76,7 @@ function validateCampaign(value: unknown): asserts value is CampaignState {
 
 function validateUnit(value: unknown, stageId: number): asserts value is UnitState {
   record(value, 'battle unit');
+  ensure(value.booster === undefined || typeof value.booster === 'boolean', 'booster');
   const stage = getStage(stageId);
   ensure(typeof value.id === 'string' && value.id.length > 0, 'unit.id');
   knownId(value.pilotId, getPilot, 'pilot ID');
@@ -101,6 +114,16 @@ function validateBattle(value: unknown): asserts value is BattleState {
   ensure(typeof value.recruitmentCompleted === 'boolean', 'battle.recruitmentCompleted');
   ensure(integer(value.money) && integer(value.nextUnitSequence, 1) && value.eventDepth === 0, 'battle bookkeeping or unfinished scripted event');
   validateCampaign(value.campaign);
+  const op = value.operation;
+  if (op !== undefined) {
+    record(op, 'operation');
+    ensure(value.campaign.workshop && (op.difficulty === 'normal' || op.difficulty === 'hard' || op.difficulty === 'expert'), 'difficulty');
+    ensure(typeof op.part === 'string' && Object.hasOwn(parts, op.part) && stage.allySpawns.some(s => s.pilotId === op.ace), 'loadout');
+    if (op.part === 'breaker') ensure(unlockedBreaker(value.campaign.workshop), 'locked part');
+    ensure(typeof op.commander === 'string' && integer(op.linked) && integer(op.kills) && integer(op.counters) && numberList(op.pilots, 0, 88), 'mission progress');
+    if (op.drill !== undefined) ensure(Object.entries(drills).some(([id, d]) => id === op.drill && d.stage === value.stageId), 'drill map');
+    if (value.phase === 'victory') ensure(integer(op.grade, 0, 3) && integer(op.bonus, 0, 4), 'result');
+  }
   ensure(Array.isArray(value.presentationEvents), 'battle.presentationEvents');
   // The queue is presentation-only and is validated before being preserved on import.
   for (const event of value.presentationEvents) validatePresentationEvent(event, value.stageId);
@@ -178,7 +201,7 @@ function validateSaveData(value: unknown): asserts value is SaveData {
     }
     const a = value.campaign;
     const b = battle.campaign;
-    ensure(a.money === b.money && a.currentStageId === b.currentStageId &&
+    ensure(JSON.stringify(a.workshop) === JSON.stringify(b.workshop) && a.money === b.money && a.currentStageId === b.currentStageId &&
       JSON.stringify([...a.unlockedStageIds].sort((a, b) => a - b)) === JSON.stringify([...b.unlockedStageIds].sort((a, b) => a - b)) &&
       JSON.stringify([...a.clearedStageIds].sort((a, b) => a - b)) === JSON.stringify([...b.clearedStageIds].sort((a, b) => a - b)) &&
       Object.keys(a.pilotExp).length === Object.keys(b.pilotExp).length && Object.entries(a.pilotExp).every(([id, exp]) => b.pilotExp[Number(id)] === exp), 'campaign and battle campaign disagree');

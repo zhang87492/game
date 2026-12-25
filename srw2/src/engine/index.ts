@@ -4,7 +4,7 @@ export * from './pathfinding';
 export * from './combat';
 export * from './spirit';
 export * from './transform';
-export { isCarrierUnit, boardCarrier, getLaunchablePassengers, beginPassengerLaunch, moveUnit, cancelMove, waitUnit, applyTurnStartRecovery } from './carrier';
+export { anchored, isCarrierUnit, boardCarrier, getLaunchablePassengers, beginPassengerLaunch, moveUnit, cancelMove, waitUnit, applyTurnStartRecovery } from './carrier';
 export * from './ai';
 export * from './events';
 export { createBattleStateForStage, endAllyTurn, runEnemyTurn, findNextActiveAlly, drainPresentationEvents } from './battleEngine';

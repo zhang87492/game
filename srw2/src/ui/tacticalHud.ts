@@ -2,11 +2,12 @@ import type { BattleState, GameSettings, GridPosition } from '../types/game';
 import { getStage, getTerrainInfo } from '../data/catalog';
 import { isOnMap, isPendingLaunch } from '../engine';
 import { button, element } from './dom';
-import { stageTitle } from './presentation';
+import { missionName } from './operationsView';
+import { difficulties } from '../engine/operations';
 export type InteractionMode = 'idle' | 'unitSelected' | 'weaponTargeting' | 'spiritAllyTargeting' | 'teleportTileTargeting' | 'enemyTurn';
 export function tacticalHud(battle: BattleState, settings: GameSettings, actions: { next: () => void; zoomIn: () => void; zoomOut: () => void; center: () => void; menu: () => void }, busy: boolean): HTMLElement {
   const view = element('header', 'top-hud'); const title = element('div', 'hud-summary');
-  title.append(element('strong', '', `第 ${battle.stageId} 话 · ${stageTitle(battle.stageId, settings.localeMode)}`), element('small', 'muted', `第 ${battle.turn} 回合 · 资金 ¥${battle.campaign.money + (battle.phase === 'victory' ? 0 : battle.money)}`));
+  title.append(element('strong', '', missionName(battle, settings)), element('small', 'muted', `${battle.operation ? difficulties[battle.operation.difficulty] + ' · ' : ''}第 ${battle.turn} 回合 · 资金 ¥${battle.campaign.money + (battle.phase === 'victory' ? 0 : battle.money)}`));
   const count = battle.units.filter(u => u.side === 'ally' && isOnMap(u) && !u.hasActed).length;
   const controls = element('nav', 'hud-controls'); controls.setAttribute('aria-label', '战场控制');
   controls.append(button(`下一台 ${count}`, actions.next, 'next', busy || count === 0));

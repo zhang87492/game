@@ -1,6 +1,8 @@
 import { createSaveStore } from '../engine/saveStore';
 import type { GameSettings, SaveData } from '../types/game';
 import { button, element, modal, notify } from './dom';
+import { difficulties } from '../engine/operations';
+import { missionName } from './operationsView';
 import { stageTitle } from './presentation';
 type Store = ReturnType<typeof createSaveStore>;
 interface SaveSettingsOptions {
@@ -9,6 +11,9 @@ interface SaveSettingsOptions {
 }
 export function saveSettingsModal(options: SaveSettingsOptions): void {
   const { store, settings } = options; const view = modal('存档与设置'); let tab = options.initialTab ?? 'saves';
+  const saveLabel = (data: SaveData) => data.battle
+    ? difficulties[data.battle.operation?.difficulty ?? 'classic'] + ' · ' + missionName(data.battle, settings)
+    : '战役选关 · ' + stageTitle(data.campaign.currentStageId, settings.localeMode);
   const banner = element('p', 'feedback-banner'); banner.setAttribute('role', 'status'); banner.hidden = true;
   const feedback = (text: string, error = false) => { banner.hidden = false; banner.textContent = text; banner.classList.toggle('danger-text', error); };
   const attempt = (action: () => void) => { try { action(); } catch (error) { feedback(error instanceof Error ? error.message : '操作失败', true); } };
@@ -33,7 +38,7 @@ export function saveSettingsModal(options: SaveSettingsOptions): void {
     }
     attempt(() => {
       const auto = store.loadAuto(); const autoCard = element('article', 'save-card');
-      autoCard.append(element('h3', '', '自动存档'), element('p', 'muted', auto ? `第 ${auto.battle?.stageId ?? auto.campaign.currentStageId} 话 · ${stageTitle(auto.battle?.stageId ?? auto.campaign.currentStageId, settings.localeMode)} · 第 ${auto.battle?.turn ?? 1} 回合` : '暂无自动存档'));
+      autoCard.append(element('h3', '', '自动存档'), element('p', 'muted', auto ? `${saveLabel(auto)} · 第 ${auto.battle?.turn ?? 1} 回合` : '暂无自动存档'));
       autoCard.append(button('读取自动存档', () => attempt(() => { const data = store.loadAuto(); if (data) { view.close(); options.load(data); } }), 'play', !auto)); view.body.append(autoCard);
     });
     // Read slots independently: a corrupt slot must not hide the remaining slots.
@@ -42,8 +47,8 @@ export function saveSettingsModal(options: SaveSettingsOptions): void {
       try {
         data = store.loadFromSlot(slot);
         if (data) {
-          const stage = data.battle?.stageId ?? data.campaign.currentStageId; const units = data.battle?.units.filter(u => u.side === 'ally') ?? [];
-          card.append(element('strong', '', `第 ${stage} 话 · ${stageTitle(stage, settings.localeMode)}`), element('p', 'muted', `第 ${data.battle?.turn ?? 1} 回合 · ¥${data.campaign.money + (data.battle && data.battle.phase !== 'victory' ? data.battle.money : 0)} · 平均 Lv.${units.length ? (units.reduce((sum, u) => sum + u.level, 0) / units.length).toFixed(1) : '—'}`));
+          const units = data.battle?.units.filter(u => u.side === 'ally') ?? [];
+          card.append(element('strong', '', saveLabel(data)), element('p', 'muted', `第 ${data.battle?.turn ?? 1} 回合 · ¥${data.campaign.money + (data.battle && data.battle.phase !== 'victory' ? data.battle.money : 0)} · 平均 Lv.${units.length ? (units.reduce((sum, u) => sum + u.level, 0) / units.length).toFixed(1) : '—'}`));
           // Timestamp metadata is provided by the engine's slot summary.
           try { const summary = store.listSlots().find(item => item.slot === slot); if (summary?.savedAt) card.append(element('small', 'muted', new Date(summary.savedAt).toLocaleString('zh-CN'))); } catch { /* A different damaged slot does not prevent loading this one. */ }
         } else card.append(element('p', 'muted', '空存档位'));

@@ -1,4 +1,6 @@
-import { getStage } from '../data/catalog';
+import { drills, initializeOperation, recoverAce } from './operations';
+import type { Sortie } from '../types/game';
+import { getStage, getExpThresholdForNextLevel } from '../data/catalog';
 import type { BattleState, CampaignState, EnginePresentationEvent } from '../types/game';
 import { createCampaignState, setPilotExp } from './stats';
 import { spawnUnit } from './spawn';
@@ -10,8 +12,11 @@ import { runEnemyAction } from './ai';
 export { canPersuade, executePersuade, checkAndHandleVictory } from './events';
 export { moveUnit, cancelMove, boardCarrier, beginPassengerLaunch, getLaunchablePassengers } from './carrier';
 
-export function createBattleStateForStage(stageId: number, campaign: CampaignState = createCampaignState(), rng: () => number = Math.random): BattleState {
+export function createBattleStateForStage(stageId: number, campaign: CampaignState = createCampaignState(), rng: () => number = Math.random, sortie?: Sortie): BattleState {
+  if (sortie?.drill && (sortie.difficulty === 'classic' || drills[sortie.drill].stage !== stageId)) throw new Error('无效演习');
   const stage = getStage(stageId);
+  const original = campaign;
+  if (sortie?.drill) campaign = { ...campaign, pilotExp: {} };
   const getterExp = campaign.pilotExp[8] ?? campaign.pilotExp[9] ?? campaign.pilotExp[10];
   if (getterExp !== undefined) setPilotExp(campaign, 8, getterExp);
   campaign.currentStageId = stageId;
@@ -20,9 +25,11 @@ export function createBattleStateForStage(stageId: number, campaign: CampaignSta
     completedImmediateEvents: [], completedAfterBoomEvents: [], recruitmentCompleted: false,
     campaign, money: 0, destroyedAllies: [], presentationEvents: [], nextUnitSequence: 1, eventDepth: 0,
   };
-  for (const spawn of stage.allySpawns) spawnUnit(state, spawn, 'ally');
+  for (const spawn of stage.allySpawns) spawnUnit(state, sortie?.drill ? { ...spawn, initialExp: getExpThresholdForNextLevel(stageId * 2) } : spawn, 'ally');
   for (const spawn of stage.enemySpawns) spawnUnit(state, spawn, 'enemy');
-  runStageEvents(state, [{ type: 'talks', lines: stage.preBattleTalks }, ...(stage.roundEvents[1] ?? [])], rng, stage);
+  if (sortie?.drill) state.campaign = original;
+  else runStageEvents(state, [{ type: 'talks', lines: stage.preBattleTalks }, ...(stage.roundEvents[1] ?? [])], rng, stage);
+  if (sortie) initializeOperation(state, sortie);
   state.phase = 'ally';
   return state;
 }
@@ -42,6 +49,8 @@ export function runEnemyTurn(state: BattleState, rng: () => number = Math.random
   if (terminal(state)) return;
   state.presentationEvents.push(...applyTurnStartRecovery(stage, state.units));
   state.phase = 'ally';
+  recoverAce(state);
+  if (state.operation?.drill) checkAndHandleVictory(state, stage, rng);
   state.selectedUnitId = null;
   state.presentationEvents.push({ type: 'music', musicId: 'main_robot' });
 }
@@ -60,7 +69,7 @@ export function endAllyTurn(state: BattleState, rng: () => number = Math.random)
   }
   state.phase = 'enemy';
   state.presentationEvents.push({ type: 'music', musicId: 'main_enemy' });
-  runStageEvents(state, stage.roundEvents[state.turn] ?? [], rng, stage);
+  if (!state.operation?.drill) runStageEvents(state, stage.roundEvents[state.turn] ?? [], rng, stage);
   processDamageConsequences(state, stage, rng);
   if (!terminal(state)) runEnemyTurn(state, rng);
 }

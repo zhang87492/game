@@ -5,6 +5,10 @@ import { getUnitDerivedStats, healUnit } from './stats';
 
 export function isCarrierUnit(unit: UnitState): boolean { return unit.side === 'ally' && unit.pilotId === 54; }
 
+export function anchored(state: BattleState, unit: UnitState): boolean {
+  return state.operation?.drill === 'hold' && isCarrierUnit(unit);
+}
+
 export function requireUnit(state: BattleState, id: string): UnitState {
   const unit = state.units.find(u => u.id === id && u.hp > 0);
   if (!unit) throw new Error(`Living unit not found: ${id}`);
@@ -58,6 +62,7 @@ export function beginPassengerLaunch(state: BattleState, passengerId: string): U
 
 export function moveUnit(state: BattleState, unitId: string, destination: GridPosition, stage: StageDef = getStage(state.stageId)): GridPosition[] {
   const unit = requireUnit(state, unitId);
+  if (anchored(state, unit)) throw new Error('守卫中的母舰必须留在原位');
   if (unit.hasActed || unit.hasMoved || unit.carrierUnitId !== null) throw new Error('Unit cannot move');
   if (unit.x === destination.x && unit.y === destination.y) throw new Error('Select a different destination');
   const path = findMovePath(stage, state.units, unit, destination);
