@@ -123,7 +123,7 @@ export class AppController {
   private mountBattle(): void {
     this.leaveMap(); this.screen = 'battle'; this.shell = element('main', 'app-shell');
     const viewport = element('div', 'map-viewport'); const canvas = element('canvas'); viewport.append(canvas);
-    const fast = button('跳过敌方回合演出', () => { this.skipPlayback = true; this.director.skip(); this.dialogue.skip(); this.renderer?.skipAnimations(); }, 'next', false, 'enemy-skip'); fast.hidden = !this.enemyPlayback; viewport.append(fast);
+    const fast = button('跳过敌方回合演出', () => { this.skipPlayback = true; this.director.skip(); this.dialogue.skip(); this.renderer?.skipAnimations(); }, 'skip', false, 'enemy-skip'); fast.hidden = !this.enemyPlayback; viewport.append(fast);
     this.hud = element('header'); this.strip = element('div'); this.sheet = element('section'); this.shell.append(this.hud, viewport, this.strip, this.sheet); this.root.replaceChildren(this.shell);
     this.renderer = new MapRenderer(canvas, position => { void this.tapTile(position); }); this.renderBattle();
   }
@@ -220,8 +220,12 @@ export class AppController {
   }
   private spiritPicker = (): void => {
     const unit = this.selected(); if (!unit || this.busy) return; const view = modal('精神指令');
+    view.body.append(element('small', 'muted num', `当前剩余 SP ${unit.sp} / ${getUnitDerivedStats(unit).maxSp}`));
     for (const id of getPilot(unit.pilotId).spiritIds) {
-      const spirit = getSpirit(id); const card = element('article', 'spirit-card'); card.append(element('strong', '', bilingual(spirit, this.settings.localeMode)), element('small', 'accent-text', `SP ${spirit.spCost}`), element('p', 'muted', spirit.description));
+      const spirit = getSpirit(id); const card = element('article', 'spirit-card');
+      const head = element('div', 'ops-row-between');
+      head.append(element('strong', '', bilingual(spirit, this.settings.localeMode)), element('span', 'badge spirit-chip num', `SP ${spirit.spCost}`));
+      card.append(head, element('p', 'muted', spirit.description));
       card.append(button('施放', () => { view.close(); this.resetTargeting(); this.spirit = id; if ([5, 11, 12].includes(id)) { this.mode = 'spiritAllyTargeting'; this.renderBattle(); this.allyPicker(); } else void this.action(() => castSpirit(this.battle!, unit.id, id)); }, 'spirit', !canCastSpirit(unit, id)));
       view.body.append(card);
     }
@@ -307,13 +311,17 @@ export class AppController {
   }
   private resultModal(victory: boolean): void {
     const state = this.battle!; const view = modal(victory ? '作战胜利' : '作战失败');
-    view.body.append(element('h3', '', missionName(state, this.settings)), element('p', 'objective-banner', state.operation?.drill ? (victory ? '演习完成' : '演习目标未完成') : victory ? `关卡完成 · 获得资金 ¥${state.money}${state.stageId === 26 ? ' · 全战役通关' : ''}` : '我军作战部队已失去战斗能力'));
-    const actions = element('div', 'action-grid');
+    view.body.append(
+      element('h3', '', missionName(state, this.settings)),
+      element('p', 'objective-banner num', state.operation?.drill ? (victory ? '演习完成' : '演习目标未完成') : victory ? `关卡完成 · 获得资金 ¥${state.money}${state.stageId === 26 ? ' · 全战役通关' : ''}` : '我军作战部队已失去战斗能力'),
+    );
     if (state.operation) view.body.append(report(state));
+    const actions = element('div', 'action-grid');
+    actions.append(button('战役选关', () => { view.close(); this.showStages(); }, 'map'));
     if (state.operation?.drill) actions.append(button('再次演习', () => { view.close(); this.brief(state.stageId, state.operation?.drill); }, 'play', false, 'primary'));
     else if (victory && state.stageId < 26) actions.append(button('下一话', () => { view.close(); this.brief(state.stageId + 1); }, 'next', false, 'primary'));
     else if (!victory) actions.append(button('重新挑战', () => { view.close(); this.brief(state.stageId); }, 'play', false, 'primary'));
-    actions.append(button('战役选关', () => { view.close(); this.showStages(); }, 'map')); view.body.append(actions);
+    view.footer.append(actions);
   }
   private menu = (): void => {
     if (this.busy || !this.battle) return; const view = modal('战场菜单');

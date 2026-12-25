@@ -14,13 +14,14 @@ export function portrait(src: string, alt: string, className = ''): HTMLImageEle
   const node = element('img', className); node.src = src; node.alt = alt; node.loading = 'lazy';
   node.onerror = () => { node.onerror = null; node.src = `${import.meta.env.BASE_URL}assets/img/undefined.png`; }; return node;
 }
-export interface ModalHandle { body: HTMLDivElement; close: () => void }
+export interface ModalHandle { body: HTMLDivElement; footer: HTMLElement; close: () => void }
 export function modal(title: string, onClose?: () => void, dismissible = true): ModalHandle {
   const previous = document.activeElement;
   const scrim = element('div', 'modal-scrim'); const panel = element('section', 'modal-panel');
   panel.setAttribute('role', 'dialog'); panel.setAttribute('aria-modal', 'true'); panel.setAttribute('aria-label', title); panel.tabIndex = -1;
   const heading = element('header', 'modal-heading'); heading.append(element('h2', '', title));
   const body = element('div', 'modal-body');
+  const footer = element('footer', 'modal-footer');
   let closed = false;
   const close = () => {
     if (closed) return; closed = true; scrim.remove(); document.removeEventListener('keydown', keydown);
@@ -30,7 +31,7 @@ export function modal(title: string, onClose?: () => void, dismissible = true): 
     if (scrim !== [...document.querySelectorAll('.modal-scrim')].at(-1)) return;
     if (event.key === 'Escape' && dismissible) { event.preventDefault(); close(); }
     if (event.key === 'Tab') {
-      const items = [...panel.querySelectorAll<HTMLElement>('button:not(:disabled),input:not([hidden]):not(:disabled),select:not(:disabled),[tabindex="0"]')];
+      const items = [...panel.querySelectorAll<HTMLElement>('button:not(:disabled),input:not([hidden]):not(:disabled),select:not(:disabled),summary,[tabindex="0"]')];
       const first = items[0]; const last = items.at(-1);
       if (!first) { event.preventDefault(); return; }
       if (!panel.contains(document.activeElement)) { event.preventDefault(); (event.shiftKey ? last : first)?.focus(); return; }
@@ -38,16 +39,21 @@ export function modal(title: string, onClose?: () => void, dismissible = true): 
       else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
     }
   };
-  if (dismissible) { const exit = button('关闭', close, 'close'); exit.setAttribute('aria-label', '关闭弹窗'); heading.append(exit); }
-  panel.append(heading, body); scrim.append(panel); document.body.append(scrim);
-  document.addEventListener('keydown', keydown); panel.focus(); return { body, close };
+  if (dismissible) {
+    const exit = button('', close, 'close', false, 'icon-button modal-close');
+    exit.setAttribute('aria-label', '关闭弹窗'); exit.title = '关闭';
+    heading.append(exit);
+    scrim.addEventListener('click', event => { if (event.target === scrim) close(); });
+  }
+  panel.append(heading, body, footer); scrim.append(panel); document.body.append(scrim);
+  document.addEventListener('keydown', keydown); panel.focus(); return { body, footer, close };
 }
 export function confirmAction(title: string, message: string): Promise<boolean> {
   return new Promise(resolve => {
-    const view = modal(title, () => resolve(false)); view.body.append(element('p', '', message));
+    const view = modal(title, () => resolve(false)); view.body.append(element('p', 'confirm-copy', message));
     const actions = element('div', 'action-grid');
-    actions.append(button('确认', () => { resolve(true); view.close(); }, 'play', false, 'primary'), button('取消', view.close, 'back'));
-    view.body.append(actions);
+    actions.append(button('取消', view.close, 'back'), button('确认', () => { resolve(true); view.close(); }, 'check', false, 'primary'));
+    view.footer.append(actions);
   });
 }
 export function notify(message: string): void {

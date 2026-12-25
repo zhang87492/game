@@ -43,14 +43,23 @@ export function saveSettingsModal(options: SaveSettingsOptions): void {
     });
     // Read slots independently: a corrupt slot must not hide the remaining slots.
     for (let slot = 1; slot <= 6; slot++) {
-      const card = element('article', 'save-card'); card.append(element('h3', '', `手动存档 ${slot}`)); let data: SaveData | null = null;
+      const card = element('article', 'save-card');
+      const head = element('div', 'ops-row-between');
+      head.append(element('h3', '', `手动存档 ${slot}`));
+      card.append(head);
+      let data: SaveData | null = null;
       try {
         data = store.loadFromSlot(slot);
         if (data) {
           const units = data.battle?.units.filter(u => u.side === 'ally') ?? [];
-          card.append(element('strong', '', saveLabel(data)), element('p', 'muted', `第 ${data.battle?.turn ?? 1} 回合 · ¥${data.campaign.money + (data.battle && data.battle.phase !== 'victory' ? data.battle.money : 0)} · 平均 Lv.${units.length ? (units.reduce((sum, u) => sum + u.level, 0) / units.length).toFixed(1) : '—'}`));
-          // Timestamp metadata is provided by the engine's slot summary.
-          try { const summary = store.listSlots().find(item => item.slot === slot); if (summary?.savedAt) card.append(element('small', 'muted', new Date(summary.savedAt).toLocaleString('zh-CN'))); } catch { /* A different damaged slot does not prevent loading this one. */ }
+          try {
+            const summary = store.listSlots().find(item => item.slot === slot);
+            if (summary?.savedAt) head.append(element('small', 'muted num', new Date(summary.savedAt).toLocaleString('zh-CN')));
+          } catch { /* A different damaged slot does not prevent loading this one. */ }
+          card.append(
+            element('strong', '', saveLabel(data)),
+            element('p', 'muted num', `第 ${data.battle?.turn ?? 1} 回合 · ¥${data.campaign.money + (data.battle && data.battle.phase !== 'victory' ? data.battle.money : 0)} · 平均 Lv.${units.length ? (units.reduce((sum, u) => sum + u.level, 0) / units.length).toFixed(1) : '—'}`),
+          );
         } else card.append(element('p', 'muted', '空存档位'));
       } catch { card.append(element('p', 'danger-text', '存档损坏，可覆盖或删除')); }
       const actions = element('div', 'slot-actions');
