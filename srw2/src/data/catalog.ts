@@ -51,12 +51,24 @@ export function getExpThresholdForNextLevel(currentLevel: number): number {
   return experienceThresholds[currentLevel] ?? Number.POSITIVE_INFINITY;
 }
 
+// Air / land / sea. Tile IDs are shared by different terrain across map styles
+// (e.g. desert and indoor wall), so tune by the source table's terrain name.
+const movementOverrides: Partial<Record<string, TerrainTileInfo['movementCosts']>> = {
+  山地: [2, 3, 4],
+  海: [1, 4, 1],
+  沙漠: [1, 3, 3],
+  草地: [1, 1, 2],
+  裂地板: [1, 3, 3],
+  回复站: [1, 1, 1],
+};
+
 export function getTerrainInfo(style: MapStyle, kind: number): TerrainTileInfo {
   const table = rawTerrain[style];
   if (!table || !Number.isInteger(kind) || kind < 0 || kind >= table.names.length) {
     throw new RangeError(`Unknown terrain ${style}:${kind}`);
   }
-  const movementCosts: TerrainTileInfo['movementCosts'] = [
+  const override = movementOverrides[table.names[kind]];
+  const movementCosts: TerrainTileInfo['movementCosts'] = override ? [...override] : [
     table.movementCosts[0][kind], table.movementCosts[1][kind], table.movementCosts[2][kind],
   ];
   return {

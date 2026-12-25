@@ -44,7 +44,7 @@ export function terrainStrip(battle: BattleState, inspected: GridPosition | null
     ? '点选蓝格离开母舰后行动 · 撤回取消出击'
     : ({
       idle: '点选我军，或点按「下一台」切换未行动机体',
-      unitSelected: '蓝格移动 · 红圈目标 · 金格搭载',
+      unitSelected: '蓝格数字为每格消耗，默认 1 · 红圈目标 · 金格搭载',
       weaponTargeting: '点选高亮目标，预览后确认开火',
       spiritAllyTargeting: '点选我军或从列表选择目标',
       teleportTileTargeting: '点选青色空格，完成传真',

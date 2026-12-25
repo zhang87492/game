@@ -270,7 +270,7 @@ describe('Seam 1: references and experience thresholds', () => {
   });
 
   it('preserves style-specific walls, air/land/sea costs, and hit multipliers', () => {
-    expect(getTerrainInfo('A', 5)).toMatchObject({ movementCosts: [1, 3, 1], hitModifier: 0.9 });
+    expect(getTerrainInfo('A', 5)).toMatchObject({ movementCosts: [1, 4, 1], hitModifier: 0.9 });
     expect(getTerrainInfo('C', 8)).toMatchObject({ movementCosts: [999, 999, 999], isImpassableWall: true });
     expect(getTerrainInfo('D', 11).isImpassableWall).toBe(true);
     expect(getTerrainInfo('A', 11).isImpassableWall).toBe(false);

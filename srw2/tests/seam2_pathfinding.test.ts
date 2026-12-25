@@ -23,11 +23,25 @@ describe('Seam 2: terrain and weighted tactical routes', () => {
     }
   });
 
-  it.each(['A', 'B', 'C', 'D'] as const)('charges Air 1, Land 3, Sea 1 to enter water in style %s', style => {
+  it.each(['A', 'B', 'C', 'D'] as const)('charges Air 1, Land 4, Sea 1 to enter water in style %s', style => {
     const stage = arena(style); stage.grid[3][2] = 5;
-    for (const [domain, cost] of [[0, 1], [1, 3], [2, 1]] as const) {
+    for (const [domain, cost] of [[0, 1], [1, 4], [2, 1]] as const) {
       const mover = unit('mover', { domain });
       expect(computeReachableTiles(stage, [mover], mover).find(p => p.x === 3 && p.y === 2)?.cost).toBe(cost);
+    }
+  });
+
+  it.each([
+    ['A', 4, [3, 2, 1]], ['B', 8, [6, 2, 2]], ['A', 6, [6, 6, 3]],
+    ['A', 5, [6, 1, 6]], ['C', 3, [6, 2, 2]], ['C', 4, [6, 6, 6]],
+    ['D', 10, [6, 6, 6]],
+  ] as const)('limits six movement points on %s terrain %i', (style, kind, distances) => {
+    const stage = arena(style, 8, 1);
+    for (let x = 2; x <= 8; x++) stage.grid[x][1] = kind;
+    for (const domain of [0, 1, 2] as const) {
+      const mover = unit('u', { x: 1, y: 1, domain });
+      const tiles = computeReachableTiles(stage, [mover], mover);
+      expect(Math.max(...tiles.map(p => p.x)) - 1).toBe(distances[domain]);
     }
   });
 

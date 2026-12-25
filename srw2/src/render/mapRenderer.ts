@@ -1,5 +1,5 @@
 import { getMechAssetPaths } from '../data/catalog';
-import { getUnitDerivedStats, isCarrierUnit } from '../engine';
+import { getTerrainMovementCost, getUnitDerivedStats, isCarrierUnit } from '../engine';
 import type { BattleState, GridPosition, StageDef, UnitState } from '../types/game';
 import { ImageCache } from './imageCache';
 import { paintTerrain } from './terrainTiles';
@@ -140,6 +140,25 @@ export class MapRenderer {
       for (const p of positions ?? []) { ctx.fillRect(p.x * s + 2, p.y * s + 2, s - 4, s - 4); ctx.strokeRect(p.x * s + 3.5, p.y * s + 3.5, s - 7, s - 7); }
     };
     overlay(this.highlights.reachable, 'rgba(44,171,255,0.3)', '#91ddff');
+    const mover = this.battle.units.find(u => u.id === this.battle?.selectedUnitId);
+    if (mover && this.highlights.reachable?.length) {
+      ctx.save();
+      const size = Math.max(13, Math.round(s * 0.36));
+      ctx.font = `bold ${size - 2}px system-ui`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      for (const p of this.highlights.reachable) {
+        if (p.x === mover.x && p.y === mover.y) continue;
+        const cost = getTerrainMovementCost(this.stage, p, mover.domain);
+        if (cost <= 1) continue;
+        const x = p.x * s + 4, y = p.y * s + 4;
+        ctx.fillStyle = '#102337';
+        ctx.fillRect(x, y, size, size);
+        ctx.fillStyle = cost >= 3 ? '#ffce78' : '#d2f3ff';
+        ctx.fillText(String(cost), x + size / 2, y + size / 2);
+      }
+      ctx.restore();
+    }
     overlay(this.highlights.boardable, 'rgba(255,189,48,0.4)', '#ffdb7d');
     overlay(this.highlights.blast, 'rgba(159,85,255,0.3)', '#a9eaff');
     overlay(this.highlights.teleport, 'rgba(37,232,237,0.3)', '#8cffff');
