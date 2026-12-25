@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title">
+  <title id="title">Tactical mecha crest</title>
+  <rect width="512" height="512" rx="96" fill="#0B1020"/>
+  <path d="M256 72 412 136 392 330 256 442 120 330 100 136Z" fill="#1B2640" stroke="#38BDF8" stroke-width="12"/>
+  <path d="m148 128 108 78 108-78-56 112H204Z" fill="#FBBF24"/>
+  <path d="m176 230 80-38 80 38-20 100-60 48-60-48Z" fill="#F8FAFC"/>
+  <path d="m190 250 52 12-14 26-38-12Zm132 0-52 12 14 26 38-12Z" fill="#0284C7"/>
+  <path d="m256 246 22 60-22 32-22-32Z" fill="#E11D48"/>
+  <path d="m256 344 10 20 23 4-17 16 4 23-20-11-20 11 4-23-17-16 23-4Z" fill="#38BDF8"/>
+</svg>

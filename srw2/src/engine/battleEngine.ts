@@ -1,0 +1,80 @@
+import { getStage } from '../data/catalog';
+import type { BattleState, CampaignState, EnginePresentationEvent } from '../types/game';
+import { createCampaignState, setPilotExp } from './stats';
+import { spawnUnit } from './spawn';
+import { applyTurnStartRecovery, cancelMove } from './carrier';
+import { isOnMap } from './pathfinding';
+import { checkAndHandleVictory, processDamageConsequences, runStageEvents } from './events';
+import { runEnemyAction } from './ai';
+
+export { canPersuade, executePersuade, checkAndHandleVictory } from './events';
+export { moveUnit, cancelMove, boardCarrier, beginPassengerLaunch, getLaunchablePassengers } from './carrier';
+
+export function createBattleStateForStage(stageId: number, campaign: CampaignState = createCampaignState(), rng: () => number = Math.random): BattleState {
+  const stage = getStage(stageId);
+  const getterExp = campaign.pilotExp[8] ?? campaign.pilotExp[9] ?? campaign.pilotExp[10];
+  if (getterExp !== undefined) setPilotExp(campaign, 8, getterExp);
+  campaign.currentStageId = stageId;
+  const state: BattleState = {
+    stageId, turn: 1, phase: 'preBattle', units: [], selectedUnitId: null,
+    completedImmediateEvents: [], completedAfterBoomEvents: [], recruitmentCompleted: false,
+    campaign, money: 0, destroyedAllies: [], presentationEvents: [], nextUnitSequence: 1, eventDepth: 0,
+  };
+  for (const spawn of stage.allySpawns) spawnUnit(state, spawn, 'ally');
+  for (const spawn of stage.enemySpawns) spawnUnit(state, spawn, 'enemy');
+  runStageEvents(state, [{ type: 'talks', lines: stage.preBattleTalks }, ...(stage.roundEvents[1] ?? [])], rng, stage);
+  state.phase = 'ally';
+  return state;
+}
+
+function terminal(state: BattleState): boolean { return state.phase === 'victory' || state.phase === 'defeat'; }
+
+/** Completes a pending enemy phase; a resumed save never increments its turn twice. */
+export function runEnemyTurn(state: BattleState, rng: () => number = Math.random): void {
+  if (state.phase !== 'enemy') throw new Error('Battle is not in the enemy phase');
+  const stage = getStage(state.stageId);
+  const enemies = state.units.filter(u => u.side === 'enemy' && u.hp > 0).map(u => u.id);
+  for (const id of enemies) {
+    if (terminal(state)) return;
+    if (state.units.some(u => u.id === id && u.hp > 0 && !u.hasActed)) runEnemyAction(state, id, rng, stage);
+    processDamageConsequences(state, stage, rng);
+  }
+  if (terminal(state)) return;
+  state.presentationEvents.push(...applyTurnStartRecovery(stage, state.units));
+  state.phase = 'ally';
+  state.selectedUnitId = null;
+  state.presentationEvents.push({ type: 'music', musicId: 'main_robot' });
+}
+
+export function endAllyTurn(state: BattleState, rng: () => number = Math.random): void {
+  if (state.phase !== 'ally') throw new Error('Battle is not in the ally phase');
+  const stage = getStage(state.stageId);
+  for (const unit of state.units) {
+    if (!unit.hasActed && unit.originBeforeMove?.launchedFromCarrierId) cancelMove(state, unit.id);
+  }
+  processDamageConsequences(state, stage, rng);
+  if (checkAndHandleVictory(state, stage, rng) || terminal(state)) return;
+  state.turn += 1;
+  for (const unit of state.units) {
+    unit.hasMoved = false; unit.hasActed = false; unit.originBeforeMove = null;
+  }
+  state.phase = 'enemy';
+  state.presentationEvents.push({ type: 'music', musicId: 'main_enemy' });
+  runStageEvents(state, stage.roundEvents[state.turn] ?? [], rng, stage);
+  processDamageConsequences(state, stage, rng);
+  if (!terminal(state)) runEnemyTurn(state, rng);
+}
+
+export function findNextActiveAlly(state: BattleState) {
+  const selected = state.units.findIndex(u => u.id === state.selectedUnitId);
+  for (let offset = 1; offset <= state.units.length; offset += 1) {
+    const unit = state.units[(selected + offset) % state.units.length];
+    if (unit.side === 'ally' && isOnMap(unit) && !unit.hasActed) return unit;
+  }
+  return null;
+}
+
+/** UI consumes immutable snapshots in order, or discards them to fast-forward. */
+export function drainPresentationEvents(state: BattleState): EnginePresentationEvent[] {
+  return state.presentationEvents.splice(0);
+}

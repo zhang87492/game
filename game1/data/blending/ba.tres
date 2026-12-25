@@ -1,0 +1,15 @@
+[gd_resource type="Resource" script_class="QuestionData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/question_data.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+id = "blending_ba"
+stage = "blending"
+target = "ba"
+options = PackedStringArray("b", "p", "m")
+answer = "ba"
+initial = "b"
+final_part = "a"
+final_options = PackedStringArray("a", "i", "u")
+tone = 0

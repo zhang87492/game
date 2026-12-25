@@ -1,0 +1,15 @@
+[gd_resource type="Resource" script_class="QuestionData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/question_data.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+id = "letters_i"
+stage = "letters"
+target = "i"
+options = PackedStringArray("i", "u", "b")
+answer = "i"
+initial = ""
+final_part = ""
+final_options = PackedStringArray()
+tone = 0
