@@ -5,6 +5,7 @@ import { canTargetUnitWithWeapon, getValidTargetsForWeapon, isPendingLaunch, man
 import { awardExperience, getUnitDerivedStats, hasSpirit, healUnit } from './stats';
 import { requireUnit } from './carrier';
 import { processDamageConsequences } from './events';
+import { notifyEnemyHit } from './alert';
 
 export interface CombatOptions { stage?: StageDef; scripted?: boolean }
 function terminal(state: BattleState): boolean { return state.phase === 'victory' || state.phase === 'defeat'; }
@@ -82,19 +83,21 @@ function endAction(unit: UnitState): void {
   unit.originBeforeMove = null;
 }
 
-function strike(state: BattleState, stage: StageDef, source: UnitState, weapon: WeaponDef, target: UnitState, counter: boolean, rng: () => number, guaranteed = false, estimate?: { hitRate: number; damage: number }): void {
+function strike(state: BattleState, stage: StageDef, source: UnitState, weapon: WeaponDef, target: UnitState, counter: boolean, rng: () => number, options: CombatOptions, estimate?: { hitRate: number; damage: number }): void {
   if (source.hp <= 0 || target.hp <= 0 || !state.units.includes(source) || !state.units.includes(target)) return;
   const roll = estimate ?? strikeEstimate(undefined, stage, state.units, source, weapon, target);
-  const hit = guaranteed || rng() * 100 < roll.hitRate;
+  const hit = weapon.kind === 'map' || rng() * 100 < roll.hitRate;
   const damage = hit ? roll.damage : 0;
   const oldHp = target.hp;
   target.hp = Math.max(0, target.hp - damage);
   state.presentationEvents.push({ type: 'combatStrike', attackerId: source.id, defenderId: target.id, weaponId: weapon.id, hit, damage, remainingHp: target.hp, counter });
   if (hit) {
+    // Keep the impact position available even when the victim is about to be removed.
+    if (!options.scripted && !state.eventDepth) notifyEnemyHit(state, target, stage);
     state.presentationEvents.push({ type: 'hpChange', unitId: target.id, amount: target.hp - oldHp, remainingHp: target.hp });
     const op = state.operation;
     if (op && source.side === 'ally' && !state.eventDepth) {
-      if (!guaranteed && supported(state.units, source)) op.linked++;
+      if (weapon.kind !== 'map' && supported(state.units, source)) op.linked++;
       if (!target.hp) {
         op.kills++;
         if (counter) op.counters++;
@@ -117,12 +120,12 @@ export function resolveAttack(state: BattleState, attackerId: string, weapon: We
   const forecast = buildBattleForecast(stage, state.units, attacker, weapon, defender, options.scripted ? undefined : state);
   const counter = state.operation ? { damage: forecast.counterDamage, hitRate: forecast.counterHitRate } : undefined;
   endAction(attacker);
-  strike(state, stage, attacker, weapon, defender, false, rng, false, state.operation ? forecast : undefined);
+  strike(state, stage, attacker, weapon, defender, false, rng, options, state.operation ? forecast : undefined);
   if (terminal(state)) return;
-  if (forecast.counterWeapon && canTargetUnitWithWeapon(stage, defender, attacker, forecast.counterWeapon, true)) strike(state, stage, defender, forecast.counterWeapon, attacker, true, rng, false, counter);
+  if (forecast.counterWeapon && canTargetUnitWithWeapon(stage, defender, attacker, forecast.counterWeapon, true)) strike(state, stage, defender, forecast.counterWeapon, attacker, true, rng, options, counter);
   if (terminal(state)) return;
-  if (forecast.doubleAttack && canTargetUnitWithWeapon(stage, attacker, defender, weapon, true)) strike(state, stage, attacker, weapon, defender, false, rng, false, state.operation ? forecast : undefined);
-  else if (forecast.counterDoubleAttack && forecast.counterWeapon && canTargetUnitWithWeapon(stage, defender, attacker, forecast.counterWeapon, true)) strike(state, stage, defender, forecast.counterWeapon, attacker, true, rng, false, counter);
+  if (forecast.doubleAttack && canTargetUnitWithWeapon(stage, attacker, defender, weapon, true)) strike(state, stage, attacker, weapon, defender, false, rng, options, state.operation ? forecast : undefined);
+  else if (forecast.counterDoubleAttack && forecast.counterWeapon && canTargetUnitWithWeapon(stage, defender, attacker, forecast.counterWeapon, true)) strike(state, stage, defender, forecast.counterWeapon, attacker, true, rng, options, counter);
 }
 
 export function resolveMapWeapon(state: BattleState, attackerId: string, weapon: WeaponDef = getWeapon(66), rng: () => number = Math.random, options: CombatOptions = {}): void {
@@ -135,7 +138,7 @@ export function resolveMapWeapon(state: BattleState, attackerId: string, weapon:
   state.presentationEvents.push({ type: 'mapWeapon', unitId: attackerId, weaponId: weapon.id, targetIds: targets.map(t => t.id) });
   for (const target of targets) {
     if (state.phase === 'victory' || state.phase === 'defeat') break;
-    strike(state, stage, attacker, weapon, target, false, rng, true);
+    strike(state, stage, attacker, weapon, target, false, rng, options);
   }
 }
 

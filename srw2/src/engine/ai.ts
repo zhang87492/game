@@ -2,9 +2,10 @@ import { getUnitDerivedStats } from './stats';
 import { pressure, supported } from './operations';
 import { getMech, getStage, getTerrainInfo, getWeapon } from '../data/catalog';
 import type { BattleState, GridPosition, StageDef, UnitState, WeaponDef } from '../types/game';
-import { canTargetUnitWithWeapon, computeReachableTiles, computeTerrainDistanceMap, isOnMap, positionKey } from './pathfinding';
+import { canTargetUnitWithWeapon, computeReachableTiles, computeTerrainDistanceMap, getEffectiveWeaponRange, isOnMap, positionKey } from './pathfinding';
 import { buildBattleForecast, calculateDamage, resolveAttack, resolveMapWeapon } from './combat';
 import { moveUnit, requireUnit } from './carrier';
+import { isEnemyActive } from './alert';
 
 export interface EnemyActionPlan {
   position: GridPosition;
@@ -72,7 +73,7 @@ function isBetter(score: number[], previous: number[]): boolean {
 /** Plans without mutation. Stable unit/weapon/tile order resolves equal scores. */
 export function planEnemyAction(state: BattleState, enemy: UnitState, stage: StageDef = getStage(state.stageId)): EnemyActionPlan {
   const idle: EnemyActionPlan = { position: { x: enemy.x, y: enemy.y }, targetId: null, weapon: null, predictedDamage: 0 };
-  if (enemy.aiActivationTurn >= state.turn || enemy.hasActed || !isOnMap(enemy)) return idle;
+  if (enemy.hasActed || !isEnemyActive(state, enemy, stage)) return idle;
   const allies = state.units.filter(u => u.side === 'ally' && isOnMap(u));
   const mech = getMech(enemy.mechId);
   const weapons = [getWeapon(mech.weapon1Id), getWeapon(mech.weapon2Id)].filter(w => w.id !== 0 && w.kind !== 'repair');
@@ -112,19 +113,32 @@ export function planEnemyAction(state: BattleState, enemy: UnitState, stage: Sta
       return { ...idle, position: { x: supply.x, y: supply.y } };
   }
   if (best) return best;
-  let nearest: { ally: UnitState; distances: Map<string, number>; distance: number } | null = null;
+  if (!reachable.length) return idle;
+  let nearest = Infinity;
+  let bestPos: GridPosition | null = null;
   const ship = state.operation?.drill && state.operation.drill !== 'hunt' && allies.find(u => u.pilotId === 54);
-  for (const ally of ship ? [ship] : allies) {
+  const targets = allies.filter(ally => weapons.some(w => w.power[ally.domain] > 0));
+  for (const ally of ship && targets.includes(ship) ? [ship] : targets) {
+    // A ranged-only attacker may need to back away. Set up a legal shot for
+    // next turn without allowing a ranged attack immediately after moving.
+    const usable = weapons.filter(w => w.power[ally.domain] > 0);
+    if (usable.every(w => getEffectiveWeaponRange(w) > 1)) {
+      const firingTile = reachable.find(p => usable.some(w =>
+        canTargetUnitWithWeapon(stage, { ...enemy, x: p.x, y: p.y }, ally, w, true)));
+      if (firingTile) return { ...idle, position: { x: firingTile.x, y: firingTile.y } };
+    }
     const distances = computeTerrainDistanceMap(stage, ally, enemy.domain);
     const distance = distances.get(positionKey(enemy)) ?? Infinity;
-    if (Number.isFinite(distance) && (!nearest || distance < nearest.distance)) nearest = { ally, distances, distance };
-  }
-  if (!nearest) return idle;
-  let bestPos: GridPosition | null = null;
-  let bestDistance = nearest.distance;
-  for (const position of reachable) {
-    const remaining = nearest.distances.get(positionKey(position)) ?? Infinity;
-    if (remaining < bestDistance) { bestDistance = remaining; bestPos = position; }
+    if (distance >= nearest) continue;
+    let bestDistance = distance;
+    for (const position of reachable) {
+      const remaining = distances.get(positionKey(position)) ?? Infinity;
+      if (remaining < bestDistance) {
+        nearest = distance;
+        bestDistance = remaining;
+        bestPos = position;
+      }
+    }
   }
   return bestPos !== null ? { ...idle, position: { x: bestPos.x, y: bestPos.y } } : idle;
 }
@@ -132,6 +146,7 @@ export function planEnemyAction(state: BattleState, enemy: UnitState, stage: Sta
 export function runEnemyAction(state: BattleState, enemyId: string, rng: () => number = Math.random, stage: StageDef = getStage(state.stageId)): EnemyActionPlan {
   const enemy = requireUnit(state, enemyId);
   if (enemy.side !== 'enemy') throw new Error('Enemy AI requires an enemy unit');
+  if (!enemy.hasActed && isEnemyActive(state, enemy, stage)) enemy.aiActivationTurn = 0;
   const plan = planEnemyAction(state, enemy, stage);
   if (plan.position.x !== enemy.x || plan.position.y !== enemy.y) moveUnit(state, enemy.id, plan.position, stage);
   if (plan.weapon && plan.targetId) {

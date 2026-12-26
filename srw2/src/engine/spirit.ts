@@ -4,6 +4,7 @@ import { getTerrainMovementCost, isOnMap, isPendingLaunch, isReservedMoveOrigin 
 import { getUnitDerivedStats, healUnit, syncGetterSp } from './stats';
 import { anchored, requireUnit, syncCarrierPassengers } from './carrier';
 import { processDamageConsequences } from './events';
+import { notifyEnemyHit } from './alert';
 
 export interface SpiritTarget { unitId?: string; position?: GridPosition }
 const buffSpirits = new Set<SpiritId>([1, 2, 3, 4, 6, 7, 8, 10, 16]);
@@ -52,7 +53,9 @@ export function castSpirit(state: BattleState, casterId: string, spiritId: Spiri
     for (const enemy of enemies) {
       if (!state.units.includes(enemy) || enemy.hp <= 0) continue;
       const oldHp = enemy.hp;
-      enemy.hp = Math.max(0, enemy.hp - Math.round(rng() * (spiritId === 14 ? 100 : 250)));
+      const damage = Math.round(rng() * (spiritId === 14 ? 100 : 250));
+      if (damage > 0) notifyEnemyHit(state, enemy, stage);
+      enemy.hp = Math.max(0, oldHp - damage);
       state.presentationEvents.push({ type: 'hpChange', unitId: enemy.id, amount: enemy.hp - oldHp, remainingHp: enemy.hp });
       if (!enemy.hp && state.operation) {
         state.operation.kills++;

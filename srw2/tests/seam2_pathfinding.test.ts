@@ -5,7 +5,8 @@ import {
   canUseWeaponAfterMove, canTargetUnitWithWeapon, getValidTargetsForWeapon, getWeaponRangeOverlay,
 } from '../src/engine';
 import type { UnitDomain } from '../src/types/game';
-import { arena, unit } from './engineFixtures';
+import { arena, battle, unit } from './engineFixtures';
+import { moveUnit } from '../src/engine/carrier';
 
 describe('Seam 2: terrain and weighted tactical routes', () => {
   it.each([1, 3, 7, 14])('uses Stage %i style and column-major coordinates for all domains', stageId => {
@@ -72,6 +73,38 @@ describe('Seam 2: terrain and weighted tactical routes', () => {
     expect(farthest()).toBe(7);
     mover.activeSpirits = [1]; expect(farthest()).toBe(10);
     mover.activeSpirits = [1, 7]; expect(farthest()).toBe(12);
+  });
+
+  it.each([
+    // mover, blocker, terrain, can pass
+    [0, 1, 1, true], [0, 0, 1, false], [0, 2, 5, false],
+    [1, 1, 1, false], [1, 0, 1, false], [1, 2, 1, false],
+    [2, 1, 5, true], [2, 1, 1, false], [2, 0, 5, false], [2, 2, 5, false],
+  ] as const)('domain %i crossing enemy %i on terrain %i: %s', (domain, other, terrain, pass) => {
+    const stage = arena('A', 3, 1);
+    stage.grid[2][1] = terrain;
+    const mover = unit('m', { x: 1, y: 1, domain });
+    const enemy = unit('e', { x: 2, y: 1, side: 'enemy', domain: other });
+    const state = battle([mover, enemy]);
+    const end = { x: 3, y: 1 };
+    expect(findMovePath(stage, state.units, mover, enemy)).toBeNull();
+    if (pass) {
+      expect(moveUnit(state, mover.id, end, stage)).toEqual([{ x: 1, y: 1 }, { x: 2, y: 1 }, end]);
+      expect(enemy.x).toBe(2);
+    } else {
+      expect(() => moveUnit(state, mover.id, end, stage)).toThrow('Destination is not reachable');
+    }
+  });
+
+  it.each([0, 1, 2] as const)('carrier intercepts enemy domain %i even over water', domain => {
+    const stage = arena('A', 3, 1);
+    stage.grid[2][1] = 5;
+    const mover = unit('enemy', { x: 1, y: 1, side: 'enemy', domain });
+    const guard = unit('guard', { x: 2, y: 1, domain: 1 });
+    const path = () => findMovePath(stage, [mover, guard], mover, { x: 3, y: 1 });
+    expect(!!path()).toBe(domain !== 1);
+    guard.pilotId = 54;
+    expect(path()).toBeNull();
   });
 
   it('traverses allies but stops only on empty tiles or Bright’s carrier; enemies block the corridor', () => {

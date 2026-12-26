@@ -56,9 +56,19 @@ export function computeTerrainDistanceMap(stage: StageDef, goal: GridPosition, d
   return search(stage, goal, domain, Infinity, () => false, true).costs;
 }
 
+/** Transit only. Enemy-occupied destinations are still excluded below. */
+function canPassEnemy(stage: StageDef, mover: UnitState, enemy: UnitState): boolean {
+  if (isCarrierUnit(enemy) || enemy.domain !== 1) return false;
+  if (mover.domain === 0) return true;
+  const seaTile = 5;
+  return mover.domain === 2 && stage.grid[enemy.x][enemy.y] === seaTile;
+}
+
 function movementSearch(stage: StageDef, units: readonly UnitState[], unit: UnitState) {
-  const enemies = new Set(units.filter(u => isOnMap(u) && u.side !== unit.side).map(positionKey));
-  return search(stage, unit, unit.domain, getUnitDerivedStats(unit).effectiveMovement, p => enemies.has(positionKey(p)));
+  const blockers = new Set(units.filter(u =>
+    isOnMap(u) && u.side !== unit.side && !canPassEnemy(stage, unit, u)
+  ).map(positionKey));
+  return search(stage, unit, unit.domain, getUnitDerivedStats(unit).effectiveMovement, p => blockers.has(positionKey(p)));
 }
 
 export function computeReachableTiles(stage: StageDef, units: readonly UnitState[], unit: UnitState): ReachableTile[] {

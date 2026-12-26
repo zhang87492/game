@@ -1,4 +1,5 @@
 import { missionGoal } from './operationsView';
+import { enemyAlertRadius, isEnemyActive } from '../engine/alert';
 import { isAce, objectives, parts, supported } from '../engine/operations';
 import { getDisplayName, getMech, getMechAssetPaths, getPilot, getPilotAvatarPath, getSpirit, getStage, getWeapon } from '../data/catalog';
 import { canPersuade, getAvailableTransforms, getLaunchablePassengers, getUnitDerivedStats, getValidTargetsForWeapon, isCarrierUnit, isOnMap, isPendingLaunch } from '../engine';
@@ -54,6 +55,15 @@ export function commandSheet(battle: BattleState, unit: UnitState | null, settin
     sheet.append(header, gauges, statsRow);
 
     const chips = element('div', 'chip-row');
+    if (unit.side === 'enemy') {
+      const stage = getStage(battle.stageId);
+      const next = { ...battle, turn: battle.turn + 1 };
+      const radius = enemyAlertRadius(next, unit, stage);
+      const status = isEnemyActive(next, unit, stage) ? '下回合主动行动'
+        : radius ? `警戒 ${radius} 格 · 最迟第 ${unit.aiActivationTurn + 1} 回合出击`
+        : '固定待机';
+      chips.append(element('span', 'badge', status));
+    }
     if (battle.operation) {
       if (unit.id === battle.operation.commander) {
         chips.append(element('span', 'badge rank-s', unit.hp * 2 <= stats.maxHp ? '指挥机 · 过载 +25%' : '金标指挥机'));

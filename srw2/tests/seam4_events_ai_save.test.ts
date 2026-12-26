@@ -73,13 +73,13 @@ describe('Seam 4: all campaign stages and enemy decisions', () => {
     const explicit = spawnUnit(state, { x: 1, y: 1, pilotId: 8, mechId: 2, initialExp: 30 }, 'ally');
     expect(explicit.level).toBe(2); expect(campaign.pilotExp[10]).toBe(30);
   });
-  it('activates only when aiActivationTurn is strictly less than turn', () => {
+  it('keeps the original activation deadline outside alert range', () => {
     const stage = arena(); const e = unit('e', { side: 'enemy', aiActivationTurn: 2 });
-    const a = unit('a', { x: 3 }); const state = battle([e, a]); state.turn = 2;
+    const a = unit('a', { x: 12 }); const state = battle([e, a]); state.turn = 2;
     runEnemyAction(state, e.id, () => 0, stage);
     expect(e).toMatchObject({ hasActed: true, x: 2, y: 2 }); expect(a.hp).toBe(320);
     e.hasActed = false; state.turn = 3;
-    expect(planEnemyAction(state, e, stage).targetId).toBe('a');
+    expect(planEnemyAction(state, e, stage).position.x).toBeGreaterThan(e.x);
   });
   it('chooses a kill shot over higher raw damage to a healthy target, preferring no move', () => {
     const stage = arena(); const e = unit('e', { side: 'enemy' });

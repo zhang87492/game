@@ -8,6 +8,7 @@ import { applyTurnStartRecovery, cancelMove } from './carrier';
 import { isOnMap } from './pathfinding';
 import { checkAndHandleVictory, processDamageConsequences, runStageEvents } from './events';
 import { runEnemyAction } from './ai';
+import { refreshEnemyAlerts } from './alert';
 
 export { canPersuade, executePersuade, checkAndHandleVictory } from './events';
 export { moveUnit, cancelMove, boardCarrier, beginPassengerLaunch, getLaunchablePassengers } from './carrier';
@@ -40,10 +41,15 @@ function terminal(state: BattleState): boolean { return state.phase === 'victory
 export function runEnemyTurn(state: BattleState, rng: () => number = Math.random): void {
   if (state.phase !== 'enemy') throw new Error('Battle is not in the enemy phase');
   const stage = getStage(state.stageId);
-  const enemies = state.units.filter(u => u.side === 'enemy' && u.hp > 0).map(u => u.id);
-  for (const id of enemies) {
-    if (terminal(state)) return;
-    if (state.units.some(u => u.id === id && u.hp > 0 && !u.hasActed)) runEnemyAction(state, id, rng, stage);
+  // Only units present at phase start can act. Revisit sleeping units if a
+  // later counterattack sounded the alarm, without giving anyone two actions.
+  const pending = state.units.filter(u => u.side === 'enemy' && !u.hasActed && isOnMap(u));
+  while (!terminal(state)) {
+    refreshEnemyAlerts(state, stage);
+    const enemy = pending.find(u => !u.hasActed && u.aiActivationTurn < state.turn
+      && u.side === 'enemy' && isOnMap(u) && state.units.includes(u));
+    if (!enemy) break;
+    runEnemyAction(state, enemy.id, rng, stage);
     processDamageConsequences(state, stage, rng);
   }
   if (terminal(state)) return;
